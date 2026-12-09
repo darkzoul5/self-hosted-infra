@@ -1,0 +1,17 @@
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        bouncer:
+          enabled: true
+          logLevel: INFO
+          crowdsecLapiScheme: http
+          crowdsecMode: stream
+          crowdsecLapiKeyFile: /run/secrets/crowdsec-bouncer.key
+          crowdsecLapiHost: crowdsec:8080
+          crowdsecLapiPath: /
+          updateIntervalSeconds: 60
+          updateMaxFailure: -1
+          streamStartupBlock: true
+          httpTimeoutSeconds: 10
+          remediationStatusCode: 403

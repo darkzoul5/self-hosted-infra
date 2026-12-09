@@ -1,0 +1,37 @@
+services:
+  gatus:
+    image: twinproduction/gatus:v5.38.0
+    container_name: gatus
+    restart: unless-stopped
+    #ports:
+      #- "8080:8080"
+    networks:
+      traefik-proxy:
+    environment:
+      GATUS_CONFIG_PATH: /config
+    volumes:
+      - /opt/example/gatus/config:/config
+      - /opt/example/gatus/data:/data
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.gatus.rule: Host(`uptime.node-3.example.com`)
+      traefik.http.routers.gatus.service: gatus
+      traefik.http.routers.gatus.tls.certresolver: cloudflare
+      traefik.http.routers.gatus.entrypoints: websecure
+      traefik.http.routers.gatus.priority: 10
+      traefik.http.routers.gatus.middlewares: secure-headers@file, authentik@file
+      traefik.http.services.gatus.loadbalancer.server.port: 8080
+      #api - no auth
+      traefik.http.routers.gatus-api.rule: Host(`uptime.node-3.example.com`) && PathPrefix(`/api/v1/endpoints/status`)
+      traefik.http.routers.gatus-api.service: gatus
+      traefik.http.routers.gatus-api.tls.certresolver: cloudflare
+      traefik.http.routers.gatus-api.entrypoints: websecure
+      traefik.http.routers.gatus-api.priority: 50
+      traefik.http.routers.gatus-api.middlewares: secure-headers@file
+
+
+networks:
+  traefik-proxy:
+    external: true

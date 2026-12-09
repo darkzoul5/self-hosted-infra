@@ -1,0 +1,17 @@
+services:
+  samba:
+    container_name: samba
+    image: crazymax/samba:4.23.8
+    restart: unless-stopped
+    environment:
+      - TZ=Etc/UTC
+      - WSDD2_ENABLE=true
+      - WSDD2_HOSTNAME="homelab"
+      - WSDD2_NETBIOS_NAME="homelab"
+    volumes:
+      - /opt/example/samba:/data             # where the config & user db will be stored
+      - /mnt/example-data:/data/MediaShare
+      - /opt/example/mywebsite:/data/WebServer
+      - /RedbotMusic:/data/localtracks
+    ports:
+      - "445:445"

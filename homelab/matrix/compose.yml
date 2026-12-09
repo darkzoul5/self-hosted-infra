@@ -1,0 +1,123 @@
+services:
+  synapse:
+    image: ghcr.io/element-hq/synapse:v1.166.0
+    container_name: matrix-synapse
+    restart: unless-stopped
+    environment:
+      SYNAPSE_CONFIG_DIR: /data
+      SYNAPSE_CONFIG_PATH: /data/homeserver.yaml
+      TZ: ${TZ}
+    user: 1000:1000
+    volumes:
+      - /opt/example/matrix/synapse/data:/data
+      - /opt/example/matrix/synapse/bridges:/bridges
+      - /opt/example/matrix/synapse/appservices:/appservices
+    ports:
+      #- "8008:8008"
+      - "8448:8448"  # Federation port
+    networks:
+      - matrix-network
+      - traefik-proxy
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8008/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  #Web Client 2
+  cinny:
+    image: ghcr.io/cinnyapp/cinny:v4.12.8
+    container_name: matrix-cinny
+    restart: unless-stopped
+    volumes:
+      - /opt/example/matrix/cinny/config.json:/app/config.json:ro
+    #ports:
+      #- "80:80"
+    networks:
+      - matrix-network
+      - traefik-proxy
+    depends_on:
+      - synapse
+
+  #Web Client
+  element:
+    image: ghcr.io/element-hq/element-web:v1.12.36
+    container_name: matrix-element
+    restart: unless-stopped
+    volumes:
+      - /opt/example/matrix/element/config.json:/app/config.json:ro
+    #ports:
+      #- "80:80"
+    networks:
+      - matrix-network
+      - traefik-proxy
+    depends_on:
+      - synapse
+
+  # Element Admin - Web UI for managing users/rooms via MAS
+  element-admin:
+    image: oci.element.io/element-admin:0.1.20
+    container_name: matrix-element-admin
+    restart: unless-stopped
+    # Port published to host for multi-machine deployment
+    #ports:
+      #- "80:80"
+    environment:
+      - SERVER_NAME=example.com
+    networks:
+      - matrix-network
+      - traefik-proxy
+    depends_on:
+      - synapse
+      - mas
+
+  # Matrix Authentication Service (MAS)
+  mas:
+    image: ghcr.io/element-hq/matrix-authentication-service:1.30.0
+    container_name: matrix-mas
+    restart: unless-stopped
+    environment:
+      MAS_CONFIG: /config/config.yaml
+    volumes:
+      - /opt/example/matrix/mas/config.yaml:/config/config.yaml:ro
+      - mas-data:/data
+    #ports:
+      #- "8080:8080"
+      #- "8081:8081"
+    networks:
+      - matrix-network
+      - traefik-proxy
+    depends_on:
+      postgres:
+        condition: service_healthy
+postgres:
+    image: postgres:16.16-alpine
+    container_name: matrix-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: synapse
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${POSTGRES_SYNAPSE_PASSWORD}
+      POSTGRES_INITDB_ARGS: --encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - matrix-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synapse"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  matrix-network:
+    driver: bridge
+  traefik-proxy:
+    external: true
+
+volumes:
+  postgres-data:
+  mas-data:

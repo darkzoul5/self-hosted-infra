@@ -1,0 +1,81 @@
+services:
+  traefik:
+    image: traefik:v3.8.1
+    container_name: traefik
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - traefik-proxy
+    ports:
+      - 80:80
+      - 443:443
+    tty: true
+    stdin_open: true
+    depends_on:
+      - crowdsec
+    environment:
+      - CF_API_EMAIL=${CF_API_EMAIL}
+      - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/localtime:/etc/localtime:ro
+      - /opt/example/traefik/certs:/certs
+      - ./config/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - ./config/services:/etc/traefik/services:ro
+      #- /opt/example/traefik/config/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      #- /opt/example/traefik/config/services:/etc/traefik/services:ro
+      - traefik-logs:/var/log/traefik
+      - /opt/example/traefik/secrets/crowdsec-bouncer.key:/run/secrets/crowdsec-bouncer.key:ro #crowdsec bouncer key
+
+
+    #labels:
+      #traefik
+      #traefik.enable: true
+      #traefik.http.routers.traefik.rule: Host(`traefik.node-2.example.com`)
+      #traefik.http.routers.traefik.service: api@internal
+      #traefik.http.routers.traefik.tls.certresolver: cloudflare
+      #traefik.http.routers.traefik.entrypoints: websecure
+      #traefik.http.routers.traefik.priority: 10
+      #traefik.http.routers.traefik.middlewares: authentik@file,secure-headers-chain@file
+
+  crowdsec:
+    container_name: crowdsec
+    image: crowdsecurity/crowdsec:v1.8.2
+    restart: always
+    environment:
+      COLLECTIONS: "crowdsecurity/wordpress crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/whitelist-good-actors crowdsecurity/iptables crowdsecurity/linux crowdsecurity/sshd"
+      GID: "1000"
+    ports:
+      - "8082:8080" #api
+    networks:
+      - traefik-proxy
+    volumes:
+      - /opt/example/crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - traefik-logs:/var/log/traefik #traefik logs
+      - /var/log:/var/logs:ro #system logs
+      - crowdsec-db:/var/lib/crowdsec/data/
+      - crowdsec-config:/etc/crowdsec/config/
+
+  traefik-certs-dumper:
+    container_name: traefik-certs-dumper
+    image: ldez/traefik-certs-dumper:v2.11.4
+    restart: always
+    entrypoint: sh -c '
+      while ! [ -e /certs/acme.json ]
+      || ! [ `jq ".[] | .Certificates | length" /certs/acme.json | jq -s "add" ` != 0 ]; do
+      sleep 1
+      ; done
+      && traefik-certs-dumper file --version v3 --watch
+      --source /certs/acme.json --dest /certs/dumps
+      --domain-subdir --crt-name=fullchain --key-name=privkey --crt-ext=.pem --key-ext=.pem'
+    volumes:
+      - /opt/example/traefik/certs:/certs
+
+volumes:
+  crowdsec-db:
+  crowdsec-config:
+  traefik-logs:
+networks:
+  traefik-proxy:
+    external: true

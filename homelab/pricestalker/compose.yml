@@ -1,0 +1,65 @@
+services:
+  backend:
+    image: ghcr.io/mikeknight85/pricestalker-backend:2.2.0
+    container_name: pricestalker-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/pricestalker
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PUBLIC_URL: https://price-alt.example.com
+      TZ: Etc/UTC
+      ENABLE_SSO: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    image: ghcr.io/mikeknight85/pricestalker-frontend:2.2.0
+    container_name: pricestalker-frontend
+    restart: unless-stopped
+    environment:
+      TZ: Etc/UTC
+    depends_on:
+      - backend
+    networks:
+      - default
+      - traefik-proxy
+    labels:
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.pricestalker.rule: Host(`price.example.com`) || Host(`price-alt.example.com`)
+      traefik.http.routers.pricestalker.entrypoints: websecure
+      traefik.http.routers.pricestalker.tls: true
+      traefik.http.routers.pricestalker.middlewares: secure-headers-chain@file
+      traefik.http.services.pricestalker.loadbalancer.server.port: 80
+
+  scraper:
+    image: ghcr.io/mikeknight85/pricestalker-scraper:2.2.0
+    container_name: pricestalker-scraper
+    restart: unless-stopped
+    init: true
+    shm_size: 2gb
+    environment:
+      TZ: Etc/UTC
+
+  postgres:
+    image: postgres:16.16-alpine
+    container_name: pricestalker-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: pricestalker
+    volumes:
+      - pricestalker_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pricestalker"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pricestalker_postgres:
+
+networks:
+  traefik-proxy:
+    external: true

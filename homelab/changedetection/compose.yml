@@ -1,0 +1,53 @@
+services:
+    changedetection:
+      image: ghcr.io/linuxserver/changedetection.io:0.71.1
+      restart: unless-stopped
+      container_name: changedetection
+      depends_on:
+        playwright-chrome:
+          condition: service_started
+      environment:
+        - PUID=1000
+        - PGID=1000
+        - TZ=Etc/UTC
+        - PLAYWRIGHT_DRIVER_URL=ws://playwright-chrome:3000/chromium?token=${PLAYWRIGHT_TOKEN}
+        - ALLOW_IANA_RESTRICTED_ADDRESSES=true
+        - BASE_URL=https://changedetector.example.com
+      volumes:
+        - changedetection-data:/datastore
+        - changedetection-data:/config
+      #ports:
+        #- 5000:5000
+      networks:
+        traefik-proxy:
+        default:
+      labels:
+        #traefik
+        traefik.enable: true
+        traefik.docker.network: traefik-proxy
+        traefik.http.routers.changedetector.rule: Host(`changedetector.example.com`)
+        traefik.http.routers.changedetector.entrypoints: websecure
+        traefik.http.routers.changedetector.priority: 10
+        traefik.http.routers.changedetector.tls: true
+        traefik.http.routers.changedetector.service: changedetector
+        traefik.http.routers.changedetector.middlewares: authentik@file,secure-headers@file
+        traefik.http.services.changedetector.loadbalancer.server.port: 5000
+
+    playwright-chrome:
+      image: ghcr.io/browserless/chromium:v2.65.1
+      container_name: playwright-chrome
+      restart: unless-stopped
+      networks:
+        traefik-proxy:
+        default:
+      shm_size: 2gb
+      environment:
+        - CONCURRENT=10
+        - TIMEOUT=120000 #120 seconds
+        - TOKEN=${PLAYWRIGHT_TOKEN}
+
+networks:
+  traefik-proxy:
+    external: true
+volumes:
+  changedetection-data:

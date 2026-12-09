@@ -1,0 +1,266 @@
+networks:
+  traefik-proxy:
+    external: true
+  jellyfin-bridge:
+    driver: bridge
+  homarr-integration:
+    external: true
+
+services:
+  seerr:
+    image: ghcr.io/seerr-team/seerr:v3.5.2
+    container_name: jellyfin-seerr
+    environment:
+      - LOG_LEVEL=info
+      - TZ=Etc/UTC
+      - PUID=1000
+      - PGID=1000
+    #ports:
+      #- 5055:5055
+    networks:
+      jellyfin-bridge:
+      homarr-integration:
+      traefik-proxy:
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin-seerr.rule: Host(`seerr.example.com`)
+      traefik.http.routers.jellyfin-seerr.entrypoints: websecure
+      traefik.http.routers.jellyfin-seerr.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin-seerr.service: jellyfin-seerr
+      traefik.http.services.jellyfin-seerr.loadbalancer.server.port: 5055
+      traefik.http.routers.jellyfin-seerr.middlewares: seerr-cors
+
+      traefik.http.middlewares.seerr-cors.headers.accessControlAllowMethods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+      traefik.http.middlewares.seerr-cors.headers.accessControlAllowHeaders: Content-Type,Authorization,X-Requested-With,X-Api-Key
+      traefik.http.middlewares.seerr-cors.headers.accessControlAllowOriginList: https://fladder.example.com
+      traefik.http.middlewares.seerr-cors.headers.accessControlAllowCredentials: true
+      traefik.http.middlewares.seerr-cors.headers.accessControlMaxAge: 100
+      traefik.http.middlewares.seerr-cors.headers.addVaryHeader: true
+
+
+    volumes:
+      - /opt/example/jellyfin/seerr:/app/config
+    restart: unless-stopped
+
+#-----------------------------------------------------------------------
+  jellyfin:
+    image: ghcr.io/linuxserver/jellyfin:10.11.11
+    container_name: jellyfin
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+      - JELLYFIN_PublishedServerUrl=192.0.2.101
+    group_add:
+      - "993"
+    volumes:
+      - /opt/example/jellyfin/jellyfin:/config
+      - /mnt/example-data:/Data
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ports:
+      #- 8096:8096
+      - 7359:7359/udp
+      #- 1900:1900/udp
+    restart: unless-stopped
+    networks:
+      jellyfin-bridge:
+      traefik-proxy:
+      homarr-integration:
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin.rule: Host(`jellyfin.example.com`)
+      traefik.http.routers.jellyfin.entrypoints: websecure
+      traefik.http.routers.jellyfin.priority: 10
+      traefik.http.routers.jellyfin.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin.service: jellyfin
+      traefik.http.services.jellyfin.loadbalancer.server.port: 8096
+
+#-----------------------------------------------------------------------
+  fladder:
+    image: ghcr.io/donutware/fladder:v0.12.1
+    container_name: jellyfin-fladder
+    #ports:
+      #- 80:80
+    networks:
+      jellyfin-bridge:
+      homarr-integration:
+      traefik-proxy:
+    environment:
+      - BASE_URL=https://jellyfin.example.com #OPTIONAL: Locks the Fladder front-end to a certain jellyfin server
+      - SEERR_BASE_URL=https://seerr.example.com #OPTIONAL: Presets Seerr base URL
+      #- SEERR_HEADER={"key":"value"} #OPTIONAL: JSON object string of Seerr headers
+      #- FLADDER_WEBPATH=/ #OPTIONAL: Configures a subpath to run Fladder at
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin-fladder.rule: Host(`fladder.example.com`)
+      traefik.http.routers.jellyfin-fladder.entrypoints: websecure
+      traefik.http.routers.jellyfin-fladder.priority: 10
+      traefik.http.routers.jellyfin-fladder.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin-fladder.service: jellyfin-fladder
+      traefik.http.services.jellyfin-fladder.loadbalancer.server.port: 80
+#-----------------------------------------------------------------------
+  qbittorrent:
+    image: ghcr.io/linuxserver/qbittorrent:5.3.1
+    container_name: jellyfin-qbittorrent
+    hostname: qbittorent
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - WEBUI_PORT=8282
+    networks:
+      jellyfin-bridge:
+      traefik-proxy:
+      homarr-integration:
+    ports:
+      #- 8282:8282
+      - 6881:6881
+    volumes:
+      - /opt/example/jellyfin/qbittorrent:/config
+      - /mnt/example-data:/Data
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin-qbittorrent.rule: Host(`torrent.example.com`)
+      traefik.http.routers.jellyfin-qbittorrent.entrypoints: websecure
+      traefik.http.routers.jellyfin-qbittorrent.priority: 10
+      traefik.http.routers.jellyfin-qbittorrent.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin-qbittorrent.service: jellyfin-qbittorrent
+      traefik.http.services.jellyfin-qbittorrent.loadbalancer.server.port: 8282
+
+#-----------------------------------------------------------------------
+  prowlarr:
+    image: ghcr.io/linuxserver/prowlarr:2.4.0.5397
+    container_name: jellyfin-prowlarr
+    hostname: prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    networks:
+      jellyfin-bridge:
+      homarr-integration:
+      traefik-proxy:
+    #ports:
+      #- 9696:9696
+    volumes:
+      - /opt/example/jellyfin/prowlarr:/config
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin-prowlarr.rule: Host(`arr.example.com`) && PathPrefix(`/prowlarr`)
+      traefik.http.routers.jellyfin-prowlarr.entrypoints: websecure
+      traefik.http.routers.jellyfin-prowlarr.priority: 10
+      traefik.http.routers.jellyfin-prowlarr.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin-prowlarr.service: jellyfin-prowlarr
+      traefik.http.services.jellyfin-prowlarr.loadbalancer.server.port: 9696
+
+#-----------------------------------------------------------------------
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    container_name: jellyfin-flaresolverr
+    hostname: flaresolverr
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+    environment:
+      - LOG_LEVEL=info
+      - LOG_HTML=false
+      - CAPTCHA_SOLVER=none
+      - TZ=Etc/UTC
+    networks:
+      jellyfin-bridge:
+      traefik-proxy:
+    ports:
+      - 8191:8191
+    restart: unless-stopped
+
+#-----------------------------------------------------------------------
+  sonarr:
+    image: ghcr.io/linuxserver/sonarr:4.0.19.2979
+    container_name: jellyfin-sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - /mnt/example-data:/Data
+      - /opt/example/jellyfin/sonarr:/config
+    networks:
+      jellyfin-bridge:
+      homarr-integration:
+      traefik-proxy:
+    #ports:
+      #- 8989:8989
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin-sonarr.rule: Host(`arr.example.com`) && PathPrefix(`/sonarr`)
+      traefik.http.routers.jellyfin-sonarr.entrypoints: websecure
+      traefik.http.routers.jellyfin-sonarr.priority: 10
+      traefik.http.routers.jellyfin-sonarr.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin-sonarr.service: jellyfin-sonarr
+      traefik.http.services.jellyfin-sonarr.loadbalancer.server.port: 8989
+
+#-----------------------------------------------------------------------
+  radarr:
+    image: ghcr.io/linuxserver/radarr:7.0.3
+    container_name: jellyfin-radarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    hostname: radarr
+    networks:
+      jellyfin-bridge:
+      homarr-integration:
+      traefik-proxy:
+    volumes:
+      - /mnt/example-data:/Data
+      - /opt/example/jellyfin/radarr:/config
+    #ports:
+      #- 7878:7878
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.jellyfin-radarr.rule: Host(`arr.example.com`) && PathPrefix(`/radarr`)
+      traefik.http.routers.jellyfin-radarr.entrypoints: websecure
+      traefik.http.routers.jellyfin-radarr.priority: 10
+      traefik.http.routers.jellyfin-radarr.tls.certresolver: cloudflare
+      traefik.http.routers.jellyfin-radarr.service: jellyfin-radarr
+      traefik.http.services.jellyfin-radarr.loadbalancer.server.port: 7878

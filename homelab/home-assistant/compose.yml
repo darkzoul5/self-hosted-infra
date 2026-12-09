@@ -1,0 +1,294 @@
+networks:
+  traefik-proxy:
+    external: true
+  home-assistant:
+    external: true
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.1
+    container_name: home-assistant
+    hostname: home-assistant
+    restart: unless-stopped
+    volumes:
+      - /opt/example/homeassistant/config:/config
+      #- /mnt/example-backups/HomeAssistant:/config/backups
+      #old- /mnt/example-backups/HomeAssistant:/mnt/example-backups/HomeAssistant
+      - /etc/localtime:/etc/localtime:ro
+      - /run/dbus:/run/dbus:ro
+    privileged: true
+    network_mode: host
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    #networks:
+      #home-assistant:
+      #traefik-proxy:
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.home-assistant.rule: Host(`home.example.com`)
+      traefik.http.routers.home-assistant.entrypoints: websecure
+      traefik.http.routers.home-assistant.service: home-assistant
+      traefik.http.routers.home-assistant.middlewares: secure-headers-chain@file,geoblocks@file
+      traefik.http.routers.home-assistant.tls.certresolver: cloudflare
+      traefik.http.services.home-assistant.loadbalancer.server.url: http://192.0.2.101:8123
+      #wildcard cert
+      traefik.http.routers.home-assistant.tls.domains[0].main: home.example.com
+      traefik.http.routers.home-assistant.tls.domains[0].sans: "*.home.example.com"
+#-----------------------------------------------------------------------
+  mqtt:
+    image: eclipse-mosquitto:2.1.4-alpine
+    container_name: hass-mqtt
+    restart: unless-stopped
+    networks:
+      home-assistant:
+    volumes:
+      - /opt/example/homeassistant/mosquitto-data:/mosquitto
+    ports:
+      - 1883:1883
+      - 9001:9001
+    command: 'mosquitto -c /mosquitto-no-auth.conf'
+
+
+#-----------------------------------------------------------------------
+  zigbee2mqtt:
+    container_name: hass-zigbee2mqtt
+    restart: unless-stopped
+    image: koenkk/zigbee2mqtt:2.14.4
+    networks:
+      home-assistant:
+      traefik-proxy:
+    depends_on:
+      - mqtt
+    #ports:
+      #- 8546:8080
+    environment:
+      - TZ=Etc/UTC
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    volumes:
+      - /opt/example/homeassistant/zigbee2mqtt-data:/app/data
+      - /run/udev:/run/udev:ro
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.zigbee2mqtt.rule: Host(`z2m.home.example.com`)
+      traefik.http.routers.zigbee2mqtt.entrypoints: websecure
+      traefik.http.routers.zigbee2mqtt.tls: true
+      traefik.http.routers.zigbee2mqtt.middlewares: geoblocks@file,secure-headers-chain@file
+      traefik.http.routers.zigbee2mqtt.service: zigbee2mqtt
+      traefik.http.services.zigbee2mqtt.loadbalancer.server.port: 8080
+#-----------------------------------------------------------------------
+  esphome:
+    image: esphome/esphome:2026.11.2
+    restart: unless-stopped
+    container_name: hass-esphome
+    network_mode: host
+    #networks:
+      #traefik-proxy:
+      #home-assistant:
+    #ports:
+      #- 6052:6052  # ESPHome web UI
+    volumes:
+      - /opt/example/homeassistant/esphome:/config
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.esphome.rule: Host(`esp.home.example.com`)
+      traefik.http.routers.esphome.entrypoints: websecure
+      traefik.http.routers.esphome.service: esphome
+      traefik.http.routers.esphome.middlewares: secure-headers-chain@file,geoblocks@file #,authentik@file
+      traefik.http.routers.esphome.tls: true
+      traefik.http.services.esphome.loadbalancer.server.url: http://192.0.2.101:6052
+#-----------------------------------------------------------------------
+  vs-code-server:
+    image: ghcr.io/linuxserver/code-server:4.149.0
+    container_name: hass-vscode
+    networks:
+      traefik-proxy:
+    environment:
+      - PUID=0
+      - PGID=0
+      - TZ=Etc/UTC
+      #- PASSWORD=${EXAMPLE_VSCODE_PASSWORD} #optional
+      #- SUDO_PASSWORD=${EXAMPLE_SUDO_PASSWORD} #optional
+      - PROXY_DOMAIN=vsc.example.com #optional
+      - DEFAULT_WORKSPACE=/config/workspace #optional
+    volumes:
+      - /opt/example/homeassistant/vs-code-server/config:/config
+      - /opt/example/homeassistant/config:/Hass-config
+      - /opt/example:/docker
+      - /opt/example/docker:/mnt/docker
+    #ports:
+      #- 10856:8443 #Webui
+    restart: unless-stopped
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.vscode.rule: Host(`vsc.example.com`)
+      traefik.http.routers.vscode.entrypoints: websecure
+      traefik.http.routers.vscode.service: vscode
+      traefik.http.routers.vscode.middlewares: secure-headers@file,default-geoblock@file
+      traefik.http.routers.vscode.tls: true
+      traefik.http.services.vscode.loadbalancer.server.port: 8443
+#-----------------------------------------------------------------------
+  wyoming-whisper:
+    container_name: hass-whisper
+    image: ghcr.io/linuxserver/faster-whisper:3.11.1-gpu-legacy
+    ports:
+      - 10300:10300
+    volumes:
+      - /opt/example/homeassistant/whisper-data:/config
+    restart: unless-stopped
+    networks:
+      home-assistant:
+    environment:
+      - WHISPER_COMPUTE_TYPE=int8_float32
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+      #- LOCAL_ONLY= #optional
+      - WHISPER_MODEL=medium-int8
+      - WHISPER_BEAM=1 #optional
+      #- WHISPER_LANG=en #optional
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+                - utility
+                - compute
+
+#-----------------------------------------------------------------------
+  piper:
+    image: homeassistant/amd64-addon-piper:2.5.2
+    container_name: hass-piper
+    hostname: piper
+    entrypoint: python3
+    command: >
+      -m wyoming_piper
+      --uri 'tcp://0.0.0.0:10200'
+      --length-scale "1"
+      --noise-scale "0.667"
+      --speaker "0"
+      --voice "en_US-lessac-medium"
+      --data-dir /data
+      --data-dir /share/piper
+      --download-dir /data
+    ports:
+      - 10200:10200
+    networks:
+      home-assistant:
+    volumes:
+      - /opt/example/homeassistant/piper-data:/data
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+              - gpu
+              - utility
+              - compute
+    restart: unless-stopped
+
+#-----------------------------------------------------------------------
+  voice-support:
+    container_name: hass-voice-support
+    image: ghcr.io/ohf-voice/app-voice-support-standalone:0.3.0
+    restart: unless-stopped
+    ports:
+      - 10900:10900
+    volumes:
+      - /opt/example/homeassistant/voice-support:/data
+
+
+#-----------------------------------------------------------------------
+  music-assistant-server:
+    # Replace the example namespace with the registry containing this custom image.
+    image: ghcr.io/example-org/music-assistant-yt-dlp/amd64:2.10.15 #ghcr.io/music-assistant/server:latest
+    container_name: hass-music-assistant
+    hostname: music-assistant-server
+    restart: unless-stopped
+    #networks:
+        #home-assistant:
+        #traefik-proxy:
+    # Network mode must be set to host for MA to work correctly
+    network_mode: host
+    volumes:
+      - /opt/example/homeassistant/music-assistant-server/data:/data/
+      - /mnt/example-music/localtracks:/music/
+    cap_add:
+      - SYS_ADMIN
+      - DAC_READ_SEARCH
+    #ports:
+      #- 8095:8095 #ui
+      #- 8097:8097
+      #- 8098:8098
+    security_opt:
+      - apparmor:unconfined
+    environment:
+      - LOG_LEVEL=info
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.music-assistant.rule: Host(`music.home.example.com`)
+      traefik.http.routers.music-assistant.entrypoints: websecure
+      traefik.http.routers.music-assistant.tls: true
+      traefik.http.routers.music-assistant.middlewares: secure-headers-chain@file,geoblocks@file
+      traefik.http.routers.music-assistant.service: music-assistant
+      traefik.http.services.music-assistant.loadbalancer.server.url: http://192.0.2.101:8095
+
+#-----------------------------------------------------------------------
+
+  sendspin-bt-bridge:
+    image: ghcr.io/trudenboy/sendspin-bt-bridge:2.76.6
+    container_name: hass-sendspin-bt-bridge
+    restart: unless-stopped
+    network_mode: host
+    profiles: [sendspin-bt-bridge]
+    environment:
+      SENDSPIN_SERVER: auto
+      AUDIO_UID: 1000
+      AUDIO_GID: 1000
+      TZ: Etc/UTC
+      WEB_PORT: 8081
+      BASE_LISTEN_PORT: 8928
+      PULSE_SERVER: unix:/run/user/1000/pulse/native
+      XDG_RUNTIME_DIR: /run/user/1000
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+    volumes:
+      - /var/run/dbus:/var/run/dbus
+      - /run/user/${AUDIO_UID:-1000}/pulse:/run/user/${AUDIO_UID:-1000}/pulse
+      - /run/user/${AUDIO_UID:-1000}/pipewire-0:/run/user/${AUDIO_UID:-1000}/pipewire-0
+      - /opt/example/homeassistant/sendspin-bt-bridge:/config
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    security_opt:
+      - apparmor:unconfined
+      - seccomp:unconfined
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.http.routers.sendspin-bt-bridge.rule: Host(`sbtb.example.com`)
+      traefik.http.routers.sendspin-bt-bridge.entrypoints: websecure
+      traefik.http.routers.sendspin-bt-bridge.tls: true
+      traefik.http.routers.sendspin-bt-bridge.middlewares: geoblocks@file, sbtb-iframe
+      traefik.http.routers.sendspin-bt-bridge.service: sendspin-bt-bridge
+      traefik.http.services.sendspin-bt-bridge.loadbalancer.server.url: http://192.0.2.101:8081
+      #allow iframe
+      traefik.http.middlewares.sbtb-iframe.headers.customResponseHeaders.Content-Security-Policy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'self' https://home.example.com"
+      traefik.http.middlewares.sbtb-iframe.headers.customResponseHeaders.X-Frame-Options: ""

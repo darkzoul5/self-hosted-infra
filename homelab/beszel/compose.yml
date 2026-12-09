@@ -1,0 +1,63 @@
+services:
+  beszel:
+    image: henrygd/beszel:0.21.2
+    container_name: beszel
+    restart: unless-stopped
+    environment:
+      - APP_URL=https://beszel.example.com
+      - USER_CREATION=true
+    #ports:
+      #- 8090:8090
+    networks:
+      traefik-proxy:
+    volumes:
+      - /opt/example/beszel/data:/beszel_data
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.beszel.rule: Host(`beszel.example.com`)
+      traefik.http.routers.beszel.tls: true
+      traefik.http.routers.beszel.entrypoints: websecure
+      traefik.http.routers.beszel.priority: 10
+      traefik.http.routers.beszel.middlewares: secure-headers-chain@file
+      traefik.http.routers.beszel.service: beszel
+      traefik.http.services.beszel.loadbalancer.server.port: 8090
+
+  beszel-agent:
+    image: henrygd/beszel-agent-nvidia:0.21.2
+    container_name: beszel-agent
+    restart: unless-stopped
+    network_mode: host
+    #networks:
+      #beszel:
+    cap_add:
+      - SYS_RAWIO # required for S.M.A.R.T. data
+      - SYS_ADMIN # required for NVMe S.M.A.R.T. data
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /opt/example/beszel/agent_data:/var/lib/beszel-agent
+      # monitor other disks / partitions by mounting a folder in /extra-filesystems
+    devices:
+      - /dev/sda:/dev/sda
+      - /dev/sdb:/dev/sdb
+    environment:
+      LISTEN: 45876
+      SYSTEM_NAME: "HomeLab"
+      KEY: ${KEY}
+      TOKEN: ${TOKEN}
+      HUB_URL: https://beszel.example.com
+      GPU_COLLECTOR: nvml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - utility
+networks:
+  traefik-proxy:
+    external: true
+  beszel:
+    driver: bridge

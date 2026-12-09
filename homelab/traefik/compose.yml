@@ -1,0 +1,181 @@
+services:
+  traefik:
+    image: traefik:v3.8.0
+    container_name: traefik
+    hostname: traefik
+    restart: always
+    user: 1000:1000
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - traefik-proxy
+      - socket-proxy
+    ports:
+      - "80:80"
+      #- "8081:8080" # The insecure Web UI
+      - "443:443"
+      - "5350:5350"
+    env_file: stack.env
+    depends_on:
+      - crowdsec
+    environment:
+      - CF_DNS_API_TOKEN=${CF_DNS_API_TOKEN}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/localtime:/etc/localtime:ro
+      - /opt/example/traefik/certs:/certs
+      - /opt/example/traefik/config/traefik.yaml:/etc/traefik/traefik.yaml:ro
+      - /opt/example/traefik/config/services:/etc/traefik/services:ro
+      - /opt/example/traefik/auth:/etc/traefik/auth:ro
+      - /opt/example/traefik/plugins:/plugins-storage
+      - traefik-logs:/var/log/traefik
+      - /opt/example/traefik/secrets/crowdsec-bouncer.key:/run/secrets/crowdsec-bouncer.key:ro #crowdsec bouncer key
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.http.routers.traefik.rule: Host(`traefik.example.com`)
+      traefik.http.routers.traefik.service: api@internal
+      traefik.http.routers.traefik.tls: true
+      traefik.http.routers.traefik.entrypoints: websecure
+      traefik.http.routers.traefik.middlewares: secure-headers@file,authentik@file
+      #api
+      traefik.http.routers.traefik-internal.rule: Host(`traefik-internal.local`)
+      traefik.http.routers.traefik-internal.service: api@internal
+      traefik.http.routers.traefik-internal.entrypoints: websecure
+      traefik.http.routers.traefik-internal.tls: true
+      #traefik.http.routers.traefik-api.middlewares: traefik-auth
+      #traefik.http.middlewares.traefik-auth.basicauth.usersfile: "/etc/traefik/auth/users"
+
+  web:
+    image: nginx:1.31.10-alpine
+    container_name: nginx-webserver
+    restart: unless-stopped
+    networks:
+      - traefik-proxy
+    volumes:
+      - /opt/example/mywebsite/example.com:/usr/share/nginx/html:ro
+      - /opt/example/mywebsite/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /opt/example/3x-ui/aggregator/configs:/etc/nginx/vpn:ro
+
+  adguardhome:
+    image: adguard/adguardhome:v1.0.1
+    container_name: adguardhome
+    restart: unless-stopped
+    user: 1000:1000
+    depends_on:
+      - traefik-certs-dumper
+    ports:
+      - 53:53/tcp # DNS
+      - 53:53/udp # DNS
+      - 853:853/tcp # DoT
+      - 853:853/udp # DoQ
+      #- 443:443/tcp  # DoH
+      - 3000:3000/tcp # Admin panel
+    volumes:
+      - /opt/example/adguardhome/workdir:/opt/adguardhome/work
+      - /opt/example/adguardhome/confdir:/opt/adguardhome/conf
+      - /opt/example/traefik/certs/dumps/*.example.com:/certs
+    networks:
+      traefik-proxy:
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.http.routers.adguard.rule: Host(`dns.example.com`)
+      traefik.http.routers.adguard.entrypoints: websecure
+      traefik.http.routers.adguard.tls: true
+      traefik.http.routers.adguard.service: adguard
+      traefik.http.services.adguard.loadbalancer.server.port: 3000
+      #traefik.http.services.adguard.loadbalancer.serversTransport: insecureSkipVerify@file
+      #traefik.http.services.adguard.loadbalancer.server.scheme: https
+
+  crowdsec:
+    container_name: crowdsec
+    image: ghcr.io/crowdsecurity/crowdsec:v1.8.2
+    restart: always
+    environment:
+      COLLECTIONS: "crowdsecurity/traefik crowdsecurity/http-cve crowdsecurity/whitelist-good-actors crowdsecurity/iptables crowdsecurity/linux crowdsecurity/sshd"
+      GID: "1000"
+      CUSTOM_HOSTNAME: HomeLab
+      TZ: "Etc/UTC"
+    ports:
+      - "8082:8080" #api #used for host firewall bouncer
+    networks:
+      - traefik-proxy
+    volumes:
+      - /opt/example/crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - traefik-logs:/var/log/traefik #traefik logs
+      - /var/log:/var/logs:ro #system logs
+      - crowdsec-db:/var/lib/crowdsec/data/
+      - crowdsec-config:/etc/crowdsec/
+
+  traefik-certs-dumper:
+    container_name: traefik-certs-dumper
+    image: ldez/traefik-certs-dumper:v2.11.4
+    user: 1000:1000
+    depends_on:
+      - traefik
+    restart: always
+    entrypoint: sh -c '
+      while ! [ -e /certs/acme.json ]
+      || ! [ `jq ".[] | .Certificates | length" /certs/acme.json | jq -s "add" ` != 0 ]; do
+      sleep 1
+      ; done
+      && traefik-certs-dumper file --version v3 --watch
+      --source /certs/acme.json --dest /certs/dumps
+      --domain-subdir --crt-name=fullchain --key-name=privkey --crt-ext=.pem --key-ext=.pem
+      --post-hook "sh /certs/dumper-post-hook.sh"'
+    volumes:
+      - /opt/example/traefik/certs:/certs
+
+
+  socket-proxy:
+    image: ghcr.io/linuxserver/socket-proxy:3.4.9
+    container_name: traefik-socket-proxy
+    environment:
+      - ALLOW_START=0    #optional
+      - ALLOW_STOP=0     #optional
+      - ALLOW_RESTARTS=0 #optional
+      - AUTH=0           #optional
+      - BUILD=0          #optional
+      - COMMIT=0         #optional
+      - CONFIGS=0        #optional
+      - CONTAINERS=1     #optional
+      - DISABLE_IPV6=0   #optional
+      - DISTRIBUTION=0   #optional
+      - EVENTS=1         #optional
+      - EXEC=0           #optional
+      - IMAGES=0         #optional
+      - INFO=1           #optional
+      - LOG_LEVEL=info   #optional
+      - NETWORKS=0       #optional
+      - NODES=0          #optional
+      - PING=1           #optional
+      - PLUGINS=0        #optional
+      - POST=0           #optional
+      - SECRETS=0        #optional
+      - SERVICES=0       #optional
+      - SESSION=0        #optional
+      - SWARM=0          #optional
+      - SYSTEM=0         #optional
+      - TASKS=0          #optional
+      - VERSION=1        #optional
+      - VOLUMES=0        #optional
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run
+    networks:
+      socket-proxy:
+
+volumes:
+  crowdsec-db:
+  crowdsec-config:
+  traefik-logs:
+
+networks:
+  traefik-proxy:
+    external: true
+  socket-proxy:
+    external: true

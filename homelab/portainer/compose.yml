@@ -1,0 +1,45 @@
+services:
+  portainer:
+    container_name: portainer
+    image: portainer/portainer-ee:lts
+    command: -H unix:///var/run/docker.sock
+    restart: always
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+      - /mnt/example-backups/portainer:/data/scheduled-backups
+    ports:
+      - 9443:9443
+      #- 8000:8000
+    networks:
+      traefik-proxy:
+    labels:
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.portainer.rule: Host(`portainer.example.com`)
+      traefik.http.routers.portainer.entrypoints: websecure
+      traefik.http.routers.portainer.tls: true
+      traefik.http.routers.portainer.middlewares: secure-headers-chain@file,authentik@file
+      traefik.http.routers.portainer.service: portainer
+      traefik.http.services.portainer.loadbalancer.server.port: 9443
+      traefik.http.services.portainer.loadbalancer.server.scheme: https
+      traefik.http.services.portainer.loadbalancer.serversTransport: insecureSkipVerify@file
+      # Edge Agent polling exception
+      traefik.http.routers.portainer-edge-api.rule: Host(`portainer.example.com`) && (Path(`/api/endpoints/global-key`) || PathRegexp(`^/api/endpoints/[0-9]+/edge/status$`) || PathRegexp(`^/api/endpoints/[0-9]+/edge/stacks/[0-9]+$`) || PathRegexp(`^/api/endpoints/[0-9]+/edge/jobs/[0-9]+/logs$`) || PathRegexp(`^/api/endpoints/[0-9]+/edge/(charts|charts/statuses|policies/statuses|alerts)$`) || PathRegexp(`^/api/edge_stacks/[0-9]+/status$`) || PathRegexp(`^/api/edge_configurations/[0-9]+/(files|[0-9]+)$`))
+      traefik.http.routers.portainer-edge-api.entrypoints: websecure
+      traefik.http.routers.portainer-edge-api.middlewares: secure-headers-chain@file
+      traefik.http.routers.portainer-edge-api.tls: true
+      traefik.http.routers.portainer-edge-api.priority: 200
+      traefik.http.routers.portainer-edge-api.service: portainer
+      # Edge Agent HTTP tunnel
+      traefik.http.routers.portainer-edge.rule: Host(`edge.portainer.example.com`)
+      traefik.http.routers.portainer-edge.entrypoints: websecure
+      traefik.http.routers.portainer-edge.tls.certresolver: cloudflare
+      traefik.http.routers.portainer-edge.service: portainer-edge
+      traefik.http.services.portainer-edge.loadbalancer.server.port: 8000
+networks:
+  traefik-proxy:
+    external: true
+volumes:
+  portainer_data:
+    external: true

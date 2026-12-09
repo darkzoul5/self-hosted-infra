@@ -1,0 +1,81 @@
+services:
+    chhoto-url:
+      image: ghcr.io/sintan1729/chhoto-url:7.11.12
+      restart: unless-stopped
+      container_name: chhoto-url
+      networks:
+        traefik-proxy:
+      labels:
+        #traefik
+        traefik.enable: true
+        traefik.http.routers.chhoto.rule: Host(`s.example.com`)
+        traefik.http.routers.chhoto.entrypoints: websecure
+        traefik.http.routers.chhoto.priority: 10
+        traefik.http.routers.chhoto.tls: true
+        traefik.http.routers.chhoto.service: chhoto
+        traefik.http.services.chhoto.loadbalancer.server.port: 4567
+
+        # base path router with auth (only `/`)
+        traefik.http.routers.chhoto-root.rule: Host(`s.example.com`) && (Path(`/`) || Path(`/api`) || Path(`/static`))
+        traefik.http.routers.chhoto-root.entrypoints: websecure
+        traefik.http.routers.chhoto-root.priority: 20
+        traefik.http.routers.chhoto-root.tls.certresolver: cloudflare
+        traefik.http.routers.chhoto-root.middlewares: authentik@file
+        traefik.http.routers.chhoto-root.service: chhoto
+
+
+        # You may enable the next two options if you want, but it may break the program if the db is bind
+        # mounted from the system. It does add extra security, but I don't know enough about docker
+        # to help in case it breaks something.
+        # read_only: true
+        # cap_drop:
+        #   - ALL
+      #ports:
+          #- 4567:4567
+      environment:
+          - db_url=/db/urls.sqlite
+          # Change this if your server URL is not "http://localhost"
+          #- site_url=https://s.example.com
+
+          # If you want to provided hashed password and API Key, uncomment the next line. Read the README
+          # for instructions for the hashing. Make sure to escape $ by $$.
+          # - hash_algorithm=Argon2
+
+          - port=4567
+          #- password=${EXAMPLE_CHHOTO_URL_PASSWORD}
+
+          # This needs to be set in order to use programs that use the JSON interface of Chhoto URL.
+          # You will get a warning if this is insecure, and a generated value will be output
+          # You may use that value if you can't think of a secure key
+          # - api_key=SECURE_API_KEY
+
+          # Pass the redirect method, if needed. TEMPORARY and PERMANENT
+          # are accepted values, defaults to PERMANENT.
+          # - redirect_method=TEMPORARY
+
+          # By default, the auto-generated pairs are adjective-name pairs.
+          # If you want UIDs, please change slug_style to UID.
+          # Supported values for slug_style are Pair and UID.
+          # The length is 8 by default, and a minimum of 4 is allowed.
+          # - slug_style=Pair
+          # - slug_length=8
+          # To retry (once) with a longer UID upon collision, change the following to True.
+          # - try_longer_slug=False
+
+          # In case you want to provide public access to adding links (and not
+          # delete, or listing), change the following option to Enable.
+          - public_mode=Disable
+          #- public_mode_expiry_delay=3600
+          #- disable_frontend=False
+
+          # By default, the server sends no Cache-Control headers. You can supply a
+          # comma separated list of valid header as per RFC 7234 §5.2 to send those
+          # headers instead.
+          # - cache_control_header=no-cache, private
+      volumes:
+          - chhoto-url-db:/db
+networks:
+  traefik-proxy:
+    external: true
+volumes:
+    chhoto-url-db:

@@ -1,0 +1,49 @@
+services:
+  actual-budget-server:
+    image: actualbudget/actual-server:26.12.0
+    container_name: actual-budget-server
+    #ports:
+      #- '5006:5006'
+    environment:
+      #ACTUAL_PORT: 5006
+      ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB: 20
+      ACTUAL_UPLOAD_SYNC_ENCRYPTED_FILE_SYNC_SIZE_LIMIT_MB: 50
+      ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB: 20
+      ACTUAL_LOGIN_METHOD: openid
+      ACTUAL_ALLOWED_LOGIN_METHODS: "openid"
+      #ACTUAL_TRUSTED_PROXIES: "10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, ::1/128"
+
+      ACTUAL_OPENID_DISCOVERY_URL: https://auth.example.com/application/o/actual-budget/
+      ACTUAL_OPENID_CLIENT_ID: ${OPENID_CLIENT_ID}
+      ACTUAL_OPENID_CLIENT_SECRET: ${OPENID_CLIENT_SECRET}
+      ACTUAL_OPENID_SERVER_HOSTNAME: https://actual.example.com
+      # See all options and more details at https://actualbudget.org/docs/config/
+    networks:
+      - traefik-proxy
+    volumes:
+      # Change './actual-data' below to the path to the folder you want Actual to store its data in on your server.
+      # '/data' is the path Actual will look for its files in by default, so leave that as-is.
+      - actual-budget-data:/data
+    labels:
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.actual-budget.rule: Host(`actual.example.com`)
+      traefik.http.routers.actual-budget.entrypoints: websecure
+      traefik.http.routers.actual-budget.priority: 10
+      traefik.http.routers.actual-budget.tls: true
+      traefik.http.routers.actual-budget.middlewares: authentik@file,secure-headers@file
+      traefik.http.routers.actual-budget.service: actual-budget
+      traefik.http.services.actual-budget.loadbalancer.server.port: 5006
+      # mobile app support
+      traefik.http.routers.actual-budget-api.rule: Host(`actual.example.com`) && (PathPrefix(`/account`) || PathPrefix(`/openid`) || PathPrefix(`/sync`) || Path(`/info`) || PathPrefix(`/secret`) || PathPrefix(`/api-keys`))
+      traefik.http.routers.actual-budget-api.entrypoints: websecure
+      traefik.http.routers.actual-budget-api.priority: 20
+      traefik.http.routers.actual-budget-api.tls: true
+      traefik.http.routers.actual-budget-api.middlewares: secure-headers@file
+      traefik.http.routers.actual-budget-api.service: actual-budget
+
+networks:
+  traefik-proxy:
+    external: true
+volumes:
+  actual-budget-data:

@@ -1,0 +1,75 @@
+services:
+  uptime-kuma:
+    image: ghcr.io/louislam/uptime-kuma:2.5.13
+    container_name: uptime-kuma
+    restart: unless-stopped
+    networks:
+      traefik-proxy:
+      default:
+    volumes:
+      - /opt/example/uptimekuma:/app/data
+    #ports:
+      #- "3001:3001"
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.uptime-kuma.rule: Host(`uptime.example.com`)
+      traefik.http.routers.uptime-kuma.service: uptime-kuma
+      traefik.http.routers.uptime-kuma.tls: true
+      traefik.http.routers.uptime-kuma.entrypoints: websecure
+      traefik.http.routers.uptime-kuma.priority: 10
+      traefik.http.routers.uptime-kuma.middlewares: authentik@file,secure-headers@file
+      traefik.http.services.uptime-kuma.loadbalancer.server.port: 3001
+      
+      #allow badges without auth
+      traefik.http.routers.uptime-kuma-no-auth.rule: Host(`uptime.example.com`) && PathPrefix(`/api/badge`)
+      traefik.http.routers.uptime-kuma-no-auth.service: uptime-kuma
+      traefik.http.routers.uptime-kuma-no-auth.tls: true
+      traefik.http.routers.uptime-kuma-no-auth.entrypoints: websecure
+      traefik.http.routers.uptime-kuma-no-auth.priority: 20
+      traefik.http.routers.uptime-kuma-no-auth.middlewares: secure-headers@file, no-cache@file
+
+
+  gatus:
+    image: twinproduction/gatus:v5.38.0
+    container_name: gatus
+    restart: unless-stopped
+    #ports:
+      #- "8080:8080"
+    networks:
+      traefik-proxy:
+      default:
+    environment:
+      GATUS_CONFIG_PATH: /config
+    volumes:
+      - /opt/example/gatus/config:/config
+      - /opt/example/gatus/data:/data
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.gatus.rule: Host(`uptime2.example.com`)
+      traefik.http.routers.gatus.service: gatus
+      traefik.http.routers.gatus.tls: true
+      traefik.http.routers.gatus.entrypoints: websecure
+      traefik.http.routers.gatus.priority: 10
+      traefik.http.routers.gatus.middlewares: authentik@file,secure-headers@file
+      traefik.http.services.gatus.loadbalancer.server.port: 8080
+
+  
+  xray-monitor:
+    image: ghcr.io/xtls/xray-core:26.11.9
+    container_name: xray-monitor
+    restart: unless-stopped
+    networks:
+      default:
+    volumes:
+      - /opt/example/uptimekuma/xray/config.json:/etc/xray/config.json:ro
+    command:
+      - run
+      - -c
+      - /etc/xray/config.json
+networks:
+  traefik-proxy:
+    external: true

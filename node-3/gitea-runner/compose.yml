@@ -1,0 +1,21 @@
+services:
+  gitea-runner:
+    image: gitea/runner:6.2.0-dind
+    container_name: gitea-runner
+    restart: unless-stopped
+    init: true
+    privileged: true
+    environment:
+      CONFIG_FILE: /data/config.yaml
+      GITEA_INSTANCE_URL: "https://git.example.com"
+      GITEA_RUNNER_REGISTRATION_TOKEN: "${RUNNER_REGISTRATION_TOKEN}"
+      GITEA_RUNNER_NAME: "gitea-runner-sw2"
+      GITEA_RUNNER_LABELS: "${RUNNER_LABELS}"
+    volumes:
+      - /opt/example/gitea/runner/data/config.yaml:/data/config.yaml
+      - runner-data:/data
+      - runner-docker:/var/lib/docker
+
+volumes:
+  runner-data:
+  runner-docker:

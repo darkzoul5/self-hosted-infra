@@ -1,0 +1,58 @@
+services:
+  llama-server:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.0
+    container_name: llama-server
+    restart: unless-stopped
+    networks:
+      traefik-proxy:
+      default:
+    ports:
+      - "9931:8080"
+    volumes:
+      - /opt/example/llama.cpp/models:/models
+      - /opt/example/llama.cpp/cache:/root/.cache/llama.cpp
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities:
+                - gpu
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.llama.rule: Host(`llama.example.com`)
+      traefik.http.routers.llama.entrypoints: websecure
+      traefik.http.routers.llama.tls: true
+      traefik.http.routers.llama.service: llama
+      traefik.http.services.llama.loadbalancer.server.port: 8080
+
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --api-key
+      - ${LLAMA_API_KEY}
+      - --models-preset
+      - /models/models.ini
+      - --models-max
+      - "1"
+
+  llama-sleeping-unload:
+    image: skl256/llama-sleeping-unload:latest
+    networks:
+      default:
+    depends_on:
+      - llama-server
+    environment:
+      INTERVAL_SECONDS: 60
+      LLM_SERVER_HOST: http://llama-server:8080
+      LLM_SERVER_TOKEN: ${LLAMA_API_KEY}
+    restart: unless-stopped
+
+networks:
+  traefik-proxy:
+    external: true

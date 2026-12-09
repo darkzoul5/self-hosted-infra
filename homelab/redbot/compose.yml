@@ -1,0 +1,17 @@
+services:
+  redbot:
+    container_name: redbot
+    image: ghcr.io/phasecorex/red-discordbot:audio
+    restart: unless-stopped
+    volumes:
+      - data:/data
+      - /RedbotMusic/localtracks:/localtracks:ro
+    environment:
+      TOKEN: ${REDBOT_TOKEN}
+      PREFIX: !
+      TZ: Etc/UTC
+      PUID: 1000
+    labels:
+      com.centurylinklabs.watchtower.enable: true
+volumes:
+  data:

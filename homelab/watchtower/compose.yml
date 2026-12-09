@@ -1,0 +1,37 @@
+networks:
+  socket-proxy:
+    external: true
+
+services:
+  watchtower:
+    container_name: watchtower
+    image: nickfedor/watchtower:1.24.3
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/example/watchtower:/config:ro
+    networks:
+      socket-proxy:
+    environment:
+      - DOCKER_CONFIG=/config
+      #- DOCKER_HOST=tcp://docker-socket-proxy:2375 #docker socket proxy
+      - TZ=Etc/UTC
+      - WATCHTOWER_USE_COMPOSE_DEPENDS_ON=false
+      - WATCHTOWER_CLEANUP=true  # remove old images after update
+      - WATCHTOWER_INCLUDE_STOPPED=false  # update stopped and exited containers
+      - WATCHTOWER_REVIVE_STOPPED=false # start containers that were stopped or exited if they are updated
+      #- WATCHTOWER_INCLUDE_RESTARTING=false # choose whether to restart the containers after updates
+      #- WATCHTOWER_MONITOR_ONLY=true # only notify, not update
+      #- WATCHTOWER_NO_STARTUP_MESSAGE=true
+      - WATCHTOWER_ROLLING_RESTART=true  # do updates and restarts one by one
+      - WATCHTOWER_SCHEDULE=0 0 8 * * *      # 0 0 9 * * SAT #run every saturday at 9
+      #- WATCHTOWER_RUN_ONCE=true
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_NOTIFICATIONS=shoutrrr
+      - WATCHTOWER_NOTIFICATIONS_HOSTNAME=HomeLab
+      #- WATCHTOWER_NOTIFICATIONS_LEVEL=info
+      - WATCHTOWER_NOTIFICATION_REPORT=true
+      #- WATCHTOWER_NOTIFICATIONS_DELAY=0
+      - WATCHTOWER_NOTIFICATION_SKIP_TITLE=True
+      - WATCHTOWER_NOTIFICATION_TEMPLATE=${WATCHTOWER_NOTIFICATION_TEMPLATE}
+      - WATCHTOWER_NOTIFICATION_URL=${WATCHTOWER_NOTIFICATION_URL}

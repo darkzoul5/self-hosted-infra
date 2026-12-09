@@ -1,0 +1,50 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.3
+    container_name: ntfy
+    restart: unless-stopped
+    networks:
+      traefik-proxy:
+    environment:
+      NTFY_BASE_URL: "https://ntfy.example.com"
+      NTFY_BEHIND_PROXY: "true"
+      # auth
+      NTFY_AUTH_FILE: "/var/lib/ntfy/auth.db"
+      NTFY_AUTH_DEFAULT_ACCESS: "deny-all"
+      NTFY_ENABLE_LOGIN: "true"
+      NTFY_REQUIRE_LOGIN: "false"
+      NTFY_AUTH_ACCESS: "*:up*:read-write"
+      NTFY_AUTH_USERS: ${NTFY_AUTH_USERS}
+      # attachment
+      NTFY_ATTACHMENT_CACHE_DIR: "/var/cache/ntfy/attachments"
+      NTFY_ATTACHMENT_EXPIRY_DURATION: "1d"
+      NTFY_CACHE_FILE: "/var/cache/ntfy/cache.db"
+      NTFY_CACHE_DURATION: "1d"
+      # web push
+      NTFY_WEB_PUSH_FILE: "/var/lib/ntfy/webpush.db"
+      NTFY_WEB_PUSH_EMAIL_ADDRESS: "admin@example.com"
+      NTFY_UPSTREAM_BASE_URL: "https://ntfy.sh"
+      NTFY_WEB_PUSH_PUBLIC_KEY: ${NTFY_WEB_PUSH_PUBLIC_KEY}
+      NTFY_WEB_PUSH_PRIVATE_KEY: ${NTFY_WEB_PUSH_PRIVATE_KEY}
+      # logging
+      #NTFY_LOG_LEVEL: debug
+
+    volumes:
+      - /opt/example/ntfy/cache/ntfy:/var/cache/ntfy
+      - /opt/example/ntfy/cache/attachments:/var/cache/ntfy/attachments
+      - /opt/example/ntfy:/var/lib/ntfy
+    command: serve
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.ntfy.rule: Host(`ntfy.example.com`)
+      traefik.http.routers.ntfy.tls: true
+      traefik.http.routers.ntfy.entrypoints: websecure
+      traefik.http.routers.ntfy.middlewares: secure-headers-chain@file #,geoblock@file
+      traefik.http.routers.ntfy.service: ntfy
+      traefik.http.services.ntfy.loadbalancer.server.port: 80
+
+networks:
+  traefik-proxy:
+    external: true

@@ -1,0 +1,46 @@
+services:
+  copyparty:
+    image: ghcr.io/9001/copyparty-ac:1.20.29
+    container_name: copyparty
+    restart: unless-stopped
+    user: "1000:1000"
+    #ports:
+      #- 3923:3923
+    networks:
+      traefik-proxy:
+    volumes:
+      - /opt/example/copyparty/config:/cfg
+      - /opt/example/copyparty/share:/shared
+
+    environment:
+      LD_PRELOAD: /usr/lib/libmimalloc-secure.so.NOPE
+      # enable mimalloc by replacing "NOPE" with "2" for a nice speed-boost (will use twice as much ram)
+      PYTHONUNBUFFERED: 1
+      # ensures log-messages are not delayed (but can reduce speed a tiny bit)
+      XDG_CONFIG_HOME: /cfg
+    stop_grace_period: 15s  # thumbnailer is allowed to continue finishing up for 10s after the shutdown signal
+    healthcheck:
+      # hide it from logs with "/._" so it matches the default --lf-url filter
+      test: ["CMD-SHELL", "wget --spider -q 127.0.0.1:3923/?reset=/._"]
+      interval: 1m
+      timeout: 2s
+      retries: 5
+      start_period: 15s
+
+    labels:
+      #watchtower
+      com.centurylinklabs.watchtower.enable: true
+      #traefik
+      traefik.enable: true
+      traefik.http.routers.copyparty.rule: Host(`share.example.com`)
+      traefik.http.routers.copyparty.entrypoints: websecure
+      traefik.http.routers.copyparty.priority: 10
+      traefik.http.routers.copyparty.tls: true
+      traefik.http.routers.copyparty.middlewares: secure-headers-chain@file
+      traefik.http.routers.copyparty.service: copyparty
+      traefik.http.services.copyparty.loadbalancer.server.port: 3923
+      #traefik.http.services.copyparty.loadbalancer.server.serverstransport: insecureSkipVerify@file
+
+networks:
+  traefik-proxy:
+    external: true

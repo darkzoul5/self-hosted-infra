@@ -1,0 +1,73 @@
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    container_name: matrix-livekit
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    #network_mode: host
+    ports:
+      - 7880:7880/tcp
+      - 7881:7881/tcp
+      - "61000-62000:61000-62000/udp"
+      
+    volumes:
+      - /opt/example/matrix/livekit/livekit.yaml:/etc/livekit.yaml:ro
+    networks:
+      matrix_matrix-network:
+      traefik-proxy:
+
+  jwt:
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.0
+    container_name: matrix-jwt
+    restart: unless-stopped
+    environment:
+      - LIVEKIT_JWT_BIND=0.0.0.0:8080
+      - LIVEKIT_URL=https://call.element.example.com/livekit/sfu
+      - LIVEKIT_KEY=${LIVEKIT_KEY}
+      - LIVEKIT_SECRET=${LIVEKIT_SECRET}
+      - LIVEKIT_FULL_ACCESS_HOMESERVERS=example.com
+    networks:
+      matrix_matrix-network:
+      traefik-proxy:
+
+  coturn:
+    image: coturn/coturn:4.19.2
+    container_name: matrix-coturn
+    restart: unless-stopped
+    networks:
+      matrix_matrix-network:
+      traefik-proxy:
+    command:
+      - --log-file=stdout
+      - --external-ip=203.0.113.10
+      - --listening-ip=0.0.0.0
+      - --relay-ip=0.0.0.0
+      - --realm=turn.element.example.com
+      - --server-name=turn.element.example.com
+      - --listening-port=3478
+      - --tls-listening-port=5349
+      - --min-port=62160
+      - --max-port=62300
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET}
+      - --no-cli
+      - --no-multicast-peers
+      - --cert=/certs/fullchain.pem
+      - --pkey=/certs/privkey.pem
+    ports:
+      # "3479:3478/tcp"
+      #- "3479:3478/udp"
+      #- "5349:5349/tcp"
+      #- "5349:5349/udp"
+      - "62160-62300:62160-62300/udp"
+    volumes:
+      - /opt/example/traefik/certs/dumps/turn.element.example.com/fullchain.pem:/certs/fullchain.pem:ro
+      - /opt/example/traefik/certs/dumps/turn.element.example.com/privkey.pem:/certs/privkey.pem:ro
+
+
+networks:
+  matrix_matrix-network:
+    external: true
+  traefik-proxy:
+    external: true      

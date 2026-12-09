@@ -1,0 +1,25 @@
+http:
+  middlewares:
+    secure-headers-chain:
+      chain:
+        middlewares:
+          - secure-headers
+          - hsts
+
+    secure-headers:
+      headers:
+        hostsProxyHeaders:
+          - "X-Forwarded-Host"
+          - "X-Forwarded-Proto"
+        referrerPolicy: "same-origin"
+
+    hsts:
+      headers:
+        stsSeconds: 15768000
+
+    compress:
+      compress: {}
+
+  serversTransports:
+    insecureSkipVerify:
+      insecureSkipVerify: true

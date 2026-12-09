@@ -1,0 +1,17 @@
+services:
+  oracle-xe:
+    image: gvenzl/oracle-xe:21.3.0
+    container_name: oracle-xe
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD}
+      ORACLE_CHARACTERSET: AL32UTF8
+    ports:
+      - "1521:1521"   # listener
+      #- "5500:5500"   # Enterprise Manager
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    shm_size: "1gb"
+    restart: unless-stopped
+
+volumes:
+  oracle-data:

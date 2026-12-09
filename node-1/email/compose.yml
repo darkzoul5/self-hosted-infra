@@ -1,0 +1,182 @@
+services:
+  webmail:
+    image: ghcr.io/bulwarkmail/webmail:1.22.2
+    container_name: bulwark
+    restart: unless-stopped
+    #ports:
+      #- "3000:3000"
+    environment:
+      HOSTNAME: 0.0.0.0 # Use "::" for IPv6
+      PORT: 3000
+      BULWARK_UPDATE_CHECK: off
+      LOGIN_GRANT_SECRET: ${LOGIN_GRANT_SECRET}
+    networks:
+      traefik-proxy:
+      default:
+    volumes:
+      # Encrypted user settings (SETTINGS_DATA_DIR).
+      - bulwark-settings:/app/data/settings
+      # Admin configuration: config.json, policy.json, admin.json (passwordHash), # plugins, themes, branding uploads (ADMIN_CONFIG_DIR). Can be mounted # read-only after running the setup wizard - append `:ro` to lock it.
+      - bulwark-admin:/app/data/admin
+      # Admin runtime state: admin-state.json (login timestamps), audit.log, # setup token (ADMIN_STATE_DIR). Always read-write.
+      - bulwark-admin-state:/app/data/admin-state
+      # Anonymous telemetry: instance id, consent state, login HMACs (TELEMETRY_DATA_DIR). # Persisting this preserves the admin's consent choice and stable instance id across upgrades.
+      - bulwark-telemetry:/app/data/telemetry
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://127.0.0.1:3000/api/health",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      # UI
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.bulwark.rule: Host(`webmail.example.net`)
+      traefik.http.routers.bulwark.entrypoints: websecure
+      traefik.http.routers.bulwark.tls.certresolver: letsencrypt
+      traefik.http.routers.bulwark.service: bulwark
+      traefik.http.services.bulwark.loadbalancer.server.port: 3000
+
+  bulwark-relay:
+    # Replace this placeholder with the private image reference before deploying.
+    image: registry.example.invalid/example/bulwark-relay:latest
+    container_name: bulwark-relay
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      traefik-proxy:
+      default:
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3003/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    volumes:
+      - bulwark-relay:/app/data
+      - /opt/example/bulwark-relay/fcm-service-account.json:/app/data/fcm-service-account.json:ro
+    environment:
+      - NODE_ENV=production
+      - PORT=3003
+      - PUSH_DATA_DIR=/app/data
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
+      - VAPID_SUBJECT=mailto:admin@example.net
+      - FCM_SERVICE_ACCOUNT_JSON=/app/data/fcm-service-account.json
+    labels:
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.bulwark-relay.rule: Host(`notifications.mail.example.net`)
+      traefik.http.routers.bulwark-relay.entrypoints: websecure
+      traefik.http.routers.bulwark-relay.tls.certresolver: letsencrypt
+      traefik.http.routers.bulwark-relay.service: bulwark-relay
+      traefik.http.services.bulwark-relay.loadbalancer.server.port: 3003
+
+  bulwark-legacy-proxy:
+    image: ghcr.io/bulwarkmail/legacy-proxy:1.0
+    container_name: bulwark-legacy-proxy
+    restart: unless-stopped
+    networks:
+      traefik-proxy:
+      default:
+    environment:
+      PORT: 8080
+      DATA_DIR: /data
+      LOG_LEVEL: info
+      PUBLIC_URL: https://legacy.mail.example.net
+      VAULT_KEY: ${VAULT_KEY}
+      SESSION_HMAC_KEY: ${SESSION_HMAC_KEY}
+      LOGIN_GRANT_SECRET: ${LOGIN_GRANT_SECRET}
+      DEFAULT_PROVIDER: deny-unknown
+      PROVIDERS_FILE: /etc/legacy-proxy/providers.json
+      DISCOVERY: off
+    volumes:
+      - bulwark-legacy-proxy-data:/data
+      - /opt/example/bulwark-legacy-proxy/providers.json:/etc/legacy-proxy/providers.json:ro
+    labels:
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.bulwark-legacy-proxy.rule: Host(`legacy.mail.example.net`)
+      traefik.http.routers.bulwark-legacy-proxy.entrypoints: websecure
+      traefik.http.routers.bulwark-legacy-proxy.tls.certresolver: letsencrypt
+      traefik.http.services.bulwark-legacy-proxy.loadbalancer.server.port: 8080
+
+  stalwart:
+    image: ghcr.io/stalwartlabs/stalwart:v1.2.4
+    container_name: stalwart
+    restart: unless-stopped
+    environment:
+      STALWART_PUBLIC_URL: https://mail.example.net
+      # STALWART_RECOVERY_ADMIN: ${STALWART_RECOVERY_ADMIN}
+      HTTP_PROXY: http://3x-ui:1080
+      #STALWART_RECOVERY_MODE: "1"
+      STALWART_UPDATE_ROLE_PERMISSIONS: true
+    networks:
+      traefik-proxy:
+      default:
+      3x-ui:
+    ports:
+      - "25:25"     # SMTP (server-to-server email transfer, required for receiving mail)
+      - "465:465"   # SMTPS (SMTP over SSL, legacy but still widely used by clients)
+      #- "587:587"   # SMTP Submission (recommended port for sending mail from clients with STARTTLS)
+      #- "110:110"   # POP3 (unencrypted, legacy, should generally be avoided)
+      - "995:995"   # POP3S (POP3 over SSL, secure version)
+      #- "143:143"   # IMAP (unencrypted, supports STARTTLS, commonly used)
+      - "993:993"   # IMAPS (IMAP over SSL, secure and preferred by most clients)
+      - "4190:4190" # ManageSieve (used by clients to manage server-side mail filters, e.g. Sieve rules)
+    volumes:
+      - stalwart-v1-config:/etc/stalwart
+      - stalwart-v1-data:/var/lib/stalwart-v1
+      - /opt/example/traefik/certs/dumps/mail.example.net/fullchain.pem:/certs/fullchain.pem:ro
+      - /opt/example/traefik/certs/dumps/mail.example.net/privkey.pem:/certs/privkey.pem:ro
+    labels:
+      # Admin UI
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.stalwart.rule: Host(`mail.example.net`)
+      traefik.http.routers.stalwart.entrypoints: websecure
+      traefik.http.routers.stalwart.tls.certresolver: letsencrypt
+      traefik.http.routers.stalwart.service: stalwart
+      traefik.http.routers.stalwart.tls.domains[0].main: mail.example.net
+      traefik.http.routers.stalwart.tls.domains[0].sans: "*.mail.example.net"
+      traefik.http.services.stalwart.loadbalancer.server.port: 8080
+      #auth
+      traefik.http.routers.stalwart-admin.rule: Host(`mail.example.net`) && PathPrefix(`/admin`)
+      traefik.http.routers.stalwart-admin.entrypoints: websecure
+      traefik.http.routers.stalwart-admin.priority: 100
+      #traefik.http.routers.stalwart-admin.middlewares: authentik-r@file
+      traefik.http.routers.stalwart-admin.tls: true
+      traefik.http.routers.stalwart-admin.service: stalwart
+
+networks:
+  traefik-proxy:
+    external: true
+  3x-ui:
+    external: true
+
+volumes:
+  stalwart-v1-config:
+  stalwart-v1-data:
+
+  bulwark-settings:
+  bulwark-admin:
+  bulwark-admin-state:
+  bulwark-telemetry:
+  bulwark-relay:
+
+  bulwark-legacy-proxy-data:

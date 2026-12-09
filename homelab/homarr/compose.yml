@@ -1,0 +1,48 @@
+services:
+  homarr:
+    container_name: homarr
+    hostname: homarr
+    image: ghcr.io/homarr-labs/homarr:v2.16.0
+    restart: unless-stopped
+    environment:
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY}
+      NODE_TLS_REJECT_UNAUTHORIZED: 1
+      AUTH_PROVIDERS: "oidc"
+      AUTH_OIDC_CLIENT_ID: ${AUTH_OIDC_CLIENT_ID}
+      AUTH_OIDC_CLIENT_SECRET: ${AUTH_OIDC_CLIENT_SECRET}
+      AUTH_OIDC_ISSUER: https://auth.example.com/application/o/homarr/
+      AUTH_OIDC_URI: https://auth.example.com/application/o/authorize
+      AUTH_OIDC_CLIENT_NAME: ${AUTH_OIDC_CLIENT_NAME}
+      AUTH_OIDC_ADMIN_GROUP: ${AUTH_OIDC_ADMIN_GROUP}
+      AUTH_OIDC_OWNER_GROUP: ${AUTH_OIDC_OWNER_GROUP}
+      AUTH_OIDC_GROUPS_ATTRIBUTE: ${AUTH_OIDC_GROUPS_ATTRIBUTE}
+      AUTH_OIDC_AUTO_LOGIN: false
+      AUTH_OIDC_ENABLE_ACCOUNT_LINKING: true
+      AUTH_SESSION_EXPIRY_TIME: 30d
+      NEXTAUTH_URL: https://homarr.example.com
+      TZ: Etc/UTC
+    volumes:
+      #- /var/run/docker.sock:/var/run/docker.sock # Optional, docker integration
+      - /opt/example/homarr/appdata:/appdata
+    #ports:
+      #- '7575:7575'
+    networks:
+      traefik-proxy:
+      homarr-integration:
+    labels:
+      #traefik
+      traefik.enable: true
+      traefik.docker.network: traefik-proxy
+      traefik.http.routers.homarr.rule: Host(`homarr.example.com`)
+      traefik.http.routers.homarr.entrypoints: websecure
+      traefik.http.routers.homarr.priority: 10
+      traefik.http.routers.homarr.tls: true
+      traefik.http.routers.homarr.middlewares: secure-headers-chain@file
+      traefik.http.routers.homarr.service: homarr
+      traefik.http.services.homarr.loadbalancer.server.port: 7575
+
+networks:
+  homarr-integration:
+    external: true
+  traefik-proxy:
+    external: true
